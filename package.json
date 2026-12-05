@@ -1,0 +1,14 @@
+{
+  "name": "spotify-loon-plugin",
+  "version": "2.0.0",
+  "private": true,
+  "description": "Loon plugin that blocks Spotify ads and unlocks premium-only UI features",
+  "type": "module",
+  "scripts": {
+    "test": "node tests/harness.mjs",
+    "check": "node --check Scripts/Spotify/spot-ad-strip.js && node --check Scripts/Spotify/spot-gabo.js && node --check Scripts/Spotify/spot-proto-ev3.js"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
