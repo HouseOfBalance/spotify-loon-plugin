@@ -3,7 +3,7 @@
 #!icon=https://raw.githubusercontent.com/HouseOfBalance/spotify-loon-plugin/refs/heads/main/IconSet/Color/Spotify.png
 #!homepage=https://github.com/HouseOfBalance/spotify-loon-plugin
 #!author=devchristian1337
-#!version=2.0.0
+#!version=2.1.0
 #!tag=spotify,adblock,premium
 #!system-version=14.0
 #!system=ios
@@ -16,10 +16,11 @@ DOMAIN,spade.spotify.com,REJECT
 DOMAIN,pubads.g.doubleclick.net,REJECT
 DOMAIN-SUFFIX,imasdk.googleapis.com,REJECT
 [URL Rewrite]
-^https:\/\/(spclient\.wg|.*-spclient)\.spotify\.com(:443)?\/pendragon - reject-dict
+^https:\/\/(?:spclient\.wg|[\w-]+-spclient)\.spotify\.com(?::443)?\/pendragon - reject-dict
 ^https:\/\/(?:spclient\.wg|[\w-]+-spclient)\.spotify\.com(?::443)?\/(?:ads\/|ad-logic\/|[^?#]*\/ad-on-app-open|premium-marketing\/upsellOffer) - reject
 [Header Rewrite]
 http-request ^https:\/\/(?:spclient\.wg|[\w-]+-spclient)\.spotify\.com(?::443)?\/(?:bootstrap\/v1\/bootstrap|user-customization-service\/v1\/customize|remote-config-resolver\/v\d+\/configuration|nebula\/v\d+\/configuration\/attributes)(?:\?[^#]*)?$ header-del 'if-none-match'
+http-request ^https:\/\/(?:spclient\.wg|[\w-]+-spclient)\.spotify\.com(?::443)?\/(?:bootstrap\/v1\/bootstrap|user-customization-service\/v1\/customize|remote-config-resolver\/v\d+\/configuration|nebula\/v\d+\/configuration\/attributes)(?:\?[^#]*)?$ header-del 'if-modified-since'
 [Script]
 Spotify gabo = type=http-request, pattern=^https:\/\/(?:spclient\.wg|[\w-]+-spclient)\.spotify\.com(?::443)?\/gabo-receiver-service, script-path=https://raw.githubusercontent.com/HouseOfBalance/spotify-loon-plugin/refs/heads/main/Scripts/Spotify/spot-gabo.js, timeout=10
 Spotify ads = type=http-response, pattern=^https:\/\/(?:spclient\.wg|[\w-]+-spclient)\.spotify\.com(?::443)?\/(?:casita\/v\d+\/home\/|scrollsita\/v\d+\/scroll\/spotify|browsita\/v\d+\/browse), script-path=https://raw.githubusercontent.com/HouseOfBalance/spotify-loon-plugin/refs/heads/main/Scripts/Spotify/spot-ad-strip.js, requires-body=true, binary-body-mode=true, timeout=10

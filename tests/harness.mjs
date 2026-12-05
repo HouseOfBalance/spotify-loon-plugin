@@ -72,18 +72,20 @@ function check(name, cond, detail) {
   else { fail++; failures.push(name); console.log(`  ✗ ${name}${detail ? " — " + detail : ""}`); }
 }
 
-function run(scriptName, { url, method = "GET", body, status = 200 }) {
+function run(scriptName, { url, method = "GET", body, bodyBytes, status = 200, quanx = false }) {
   const src = fs.readFileSync(path.join(SCRIPTS, scriptName), "utf8");
   let result = null;
-  const ctx = vm.createContext({
+  const sandbox = {
     console: { log() {} },
     $request: { url, method },
-    $response: { status, statusCode: status, body },
+    $response: { status, statusCode: status, body, bodyBytes },
     $done: (v) => { result = v; },
     $notification: { post() {} },
     Uint8Array, ArrayBuffer, DataView, Set, Map, Math, Date, JSON, String, Number,
     Error, Object, Array, Promise, RegExp, parseInt, parseFloat, isNaN,
-  });
+  };
+  if (quanx) sandbox.$task = {};
+  const ctx = vm.createContext(sandbox);
   vm.runInContext(src, ctx, { filename: scriptName });
   return result;
 }
@@ -118,6 +120,16 @@ console.log("\n[ad-strip] home");
   const out = run("spot-ad-strip.js", { url: HOME, body: ld(1, section("spotify:section:1|shuffle")) });
   check("clean home feed passes through untouched", !!out && out.body === undefined);
 }
+{
+  const section = (h, c) => ld(1, cat(ld(1, str(h)), c));
+  const body = ld(1, cat(
+    section("spotify:section:1|khám-phá", ld(3, str("ok"))),
+    section("spotify:section:2|quảng-cáo-brand-ad", ld(3, str("ad"))),
+  ));
+  const out = run("spot-ad-strip.js", { url: HOME, body });
+  const kept = out?.body ? fields(fields(out.body)[0].payload).map((f) => txt(fields(f.payload)[0].payload)) : [];
+  check("UTF-8 multibyte section headers decode & strip ad accurately", kept.length === 1 && kept[0] === "spotify:section:1|khám-phá");
+}
 
 console.log("\n[ad-strip] scroll");
 {
@@ -141,11 +153,11 @@ console.log("\n[ad-strip] search");
 {
   const big = Buffer.alloc(13000, 0x41);
   const small = Buffer.alloc(500, 0x42);
-  const body = cat(ld(9, str("header")), ld(1, cat(ld(2, small), ld(6, big), ld(6, big))));
+  const body = cat(ld(9, str("header")), ld(1, cat(ld(6, small), ld(6, big), ld(6, big))));
   const out = run("spot-ad-strip.js", { url: SEARCH, body });
   const marks = out && out.body ? allFields(out.body) : [];
   check("hides all oversized field-6 blocks", marks.filter((m) => m === 1000).length === 2);
-  check("keeps small field-6 content", out && out.body && out.body.length > 500);
+  check("keeps small field-6 content untouched", marks.includes("1:6"));
   check("output re-parses as valid protobuf", out && out.body && fields(out.body).length > 0);
 }
 {
@@ -165,7 +177,28 @@ console.log("\n[ad-strip] safety");
 {
   // A string body (shouldn't happen with binary-body-mode, but must not throw)
   const out = run("spot-ad-strip.js", { url: HOME, body: "abc" });
-  check("string body does not crash", !!out);
+  check("string body does not crash", !!out && out.body === undefined);
+}
+{
+  const out = run("spot-ad-strip.js", { url: SCROLL, status: 304, body: ld(1, ld(30, str("ad"))) });
+  check("non-200 status passes through untouched", !!out && out.body === undefined);
+}
+{
+  const out = run("spot-ad-strip.js", { url: SCROLL, body: Buffer.alloc(0) });
+  check("empty body passes through untouched", !!out && out.body === undefined);
+}
+{
+  // Nested binary blob containing zero-tag (0x00) alongside a valid ad field
+  const body = cat(ld(1, Buffer.from([0x00, 0xff, 0x7f])), ld(2, ld(30, str("ad"))));
+  const out = run("spot-ad-strip.js", { url: SCROLL, body });
+  const marks = out?.body ? allFields(out.body) : [];
+  check("zero-tag binary blob skipped without crashing while ad still hidden", marks.includes(1000));
+}
+{
+  const payload = ld(1, ld(30, str("ad-qx")));
+  const ab = payload.buffer.slice(payload.byteOffset, payload.byteOffset + payload.byteLength);
+  const out = run("spot-ad-strip.js", { url: SCROLL, bodyBytes: ab, quanx: true });
+  check("Quantumult X mode returns ArrayBuffer in bodyBytes", out?.bodyBytes instanceof ArrayBuffer && allFields(new Uint8Array(out.bodyBytes)).includes(1000));
 }
 
 // ============================================================
@@ -326,6 +359,7 @@ console.log("\n[gabo] spot-gabo.js");
   check("status 200 with empty body", out?.response?.status === 200 && out.response.body === "");
   check("content-length header is 0", out?.response?.headers?.["content-length"] === "0");
   check("date header is a valid HTTP date", !Number.isNaN(Date.parse(out?.response?.headers?.date || "")));
+  check("omits alt-svc so client does not retry blocked QUIC", !("alt-svc" in (out?.response?.headers || {})));
 }
 
 // ============================================================
@@ -370,6 +404,8 @@ console.log("\n[plugin] Spotify.plugin");
   // untracked / deleted scripts must not be referenced
   check("references spot-ad-strip.js", /spot-ad-strip\.js/.test(plugin));
   check("no longer references the three old ad scripts", !/spot-No(Home|Scroll|Search)Ad\.js/.test(plugin));
+  check("strips both if-none-match and if-modified-since", /header-del 'if-none-match'/.test(plugin) && /header-del 'if-modified-since'/.test(plugin));
+  check("all spclient regexes use bounded non-capturing host group", !/\.\*-spclient/.test(plugin));
 }
 
 console.log(`\n${fail === 0 ? "ALL PASS" : "FAILURES"}: ${pass} passed, ${fail} failed`);
