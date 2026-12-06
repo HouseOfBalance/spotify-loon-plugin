@@ -119,7 +119,36 @@ function wrap(no, payload) {
 // scrollsita / browsita: rename every offending field to an unknown one
 // ---------------------------------------------------------------------------
 
+// Returns true when the buffer is valid UTF-8 with no control characters other than tab/newline.
+// Human-readable strings (track titles, curator names, URIs) look like this; protobuf messages do
+// not, because their field tags are bytes below 0x20. Recursion stops on text so a string that
+// happens to parse as a message is never reshaped.
+function looksLikeText(buf) {
+  let i = 0;
+  while (i < buf.length) {
+    const b0 = buf[i];
+    if (b0 < 0x80) {
+      if (b0 < 0x20 && b0 !== 0x09 && b0 !== 0x0a) return false;
+      if (b0 === 0x7f) return false;
+      i++;
+      continue;
+    }
+    let n;
+    if (b0 >= 0xc2 && b0 <= 0xdf) n = 1;
+    else if (b0 >= 0xe0 && b0 <= 0xef) n = 2;
+    else if (b0 >= 0xf0 && b0 <= 0xf4) n = 3;
+    else return false;
+    if (i + n >= buf.length) return false;
+    for (let k = 1; k <= n; k++) if ((buf[i + k] & 0xc0) !== 0x80) return false;
+    i += n + 1;
+  }
+  return true;
+}
+
 // Returns the rebuilt message with every matching field renamed, or null if none matched.
+// Recursion never descends into a text payload: a display string that happens to parse as a message
+// is left alone. The match itself stays shape-based, because a field-30 block and a decoded string
+// payload are the same bytes — the block is only recognizable by its position and field number.
 function renameFields(buf, depth, matches, minInnerSize, tagByte, stats) {
   if (buf.length <= minInnerSize || buf.indexOf(tagByte) === -1) return null;
   const fields = parseFields(buf);
@@ -133,19 +162,13 @@ function renameFields(buf, depth, matches, minInnerSize, tagByte, stats) {
       continue;
     }
     const payloadLen = f.payloadEnd - f.payloadStart;
+    const payload = buf.subarray(f.payloadStart, f.payloadEnd);
     let replacement = null;
-    if (matches(f.no, payloadLen)) {
-      replacement = wrap(UNKNOWN_FIELD, buf.subarray(f.payloadStart, f.payloadEnd));
+    if (matches(f.no, payload)) {
+      replacement = wrap(UNKNOWN_FIELD, payload);
       stats.removed++;
-    } else if (depth < MAX_DEPTH && payloadLen > minInnerSize) {
-      const inner = renameFields(
-        buf.subarray(f.payloadStart, f.payloadEnd),
-        depth + 1,
-        matches,
-        minInnerSize,
-        tagByte,
-        stats
-      );
+    } else if (depth < MAX_DEPTH && payloadLen > minInnerSize && !looksLikeText(payload)) {
+      const inner = renameFields(payload, depth + 1, matches, minInnerSize, tagByte, stats);
       if (inner !== null) replacement = wrap(f.no, inner);
     }
     if (replacement !== null) {
@@ -309,7 +332,7 @@ const STRATEGIES = [
       renameFields(
         bytes,
         0,
-        (no, len) => no === SEARCH_AD_FIELD && len > MIN_AD_SIZE,
+        (no, payload) => no === SEARCH_AD_FIELD && payload.length > MIN_AD_SIZE,
         MIN_AD_SIZE,
         0x32,
         stats
