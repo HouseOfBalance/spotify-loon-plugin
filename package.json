@@ -5,10 +5,14 @@
   "description": "Loon plugin that blocks Spotify ads and unlocks premium-only UI features",
   "type": "module",
   "scripts": {
-    "test": "node tests/harness.mjs",
+    "build": "node tools/build-spotify.mjs",
+    "test": "node tests/harness.mjs && node tests/Spotify/test.cjs",
     "check": "node --check Scripts/Spotify/spot-ad-strip.js && node --check Scripts/Spotify/spot-gabo.js && node --check Scripts/Spotify/spot-proto-ev3.js"
   },
   "engines": {
     "node": ">=20"
+  },
+  "devDependencies": {
+    "terser": "^5.39.0"
   }
 }
